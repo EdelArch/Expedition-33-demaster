@@ -30,8 +30,7 @@ PSP_HEAP_SIZE_KB(20 * 1024);
 #define MAX_CHARS 6
 #define SAVE_SLOT "ms0:/PSP/SAVEDATA/CO33MAX"
 
-typedef unsigned char u8;
-typedef unsigned int u32;
+/* u8/u32 уже определены в psptypes.h */
 
 static u32 fb[TW * TW] __attribute__((aligned(64)));
 static u32 dlist[65536] __attribute__((aligned(64)));
@@ -141,6 +140,7 @@ static const u8 FONT[96][8]={
 {0,31,4,4,4,4,4,4},{0,17,17,17,17,17,17,14},{0,17,17,17,17,17,10,4},{0,17,17,17,21,21,27,17},
 {0,17,17,10,4,10,17,17},{0,17,17,10,4,4,4,4},{0,31,1,2,4,8,16,31},{0,14,8,8,8,8,8,14},
 {0,16,16,8,4,2,1,1},{0,14,2,2,2,2,2,14},{0,4,10,17,0,0,0,0},{0,0,0,0,0,0,0,31},{0,0,0,0,0,0,0,0},
+{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},
 {0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},
 {0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},
 {0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0},
@@ -268,7 +268,7 @@ static Particle particles[400];static int nParticles=0;
 typedef struct{int x,y,life,maxLife;char text[32];u32 color;int big;}FloatText;
 static FloatText floatTexts[30];static int nFloatTexts=0;
 static int shakeTime=0,shakeMax=0,shakeAmp=0;
-static int flashTime=0,flashMax=0;u32 flashColor=K_WHITE;
+static int flashTime=0,flashMax=0;static u32 flashColor=K_WHITE;
 static int tick=0;
 
 static void addParticle(int x,int y,int vx,int vy,int life,u32 c,int size){
@@ -411,7 +411,7 @@ typedef struct{
 }Enemy;
 typedef struct{
     int x,y;
-    int type; /* 0=empty,1=wall,2=door,3=chest,4=npc,5=event,6=exit,7=save,8=trap,9=secret,10=shop */
+    int type;
     int data;
     int triggered;
 }Tile;
@@ -431,7 +431,7 @@ typedef struct{
 typedef struct{
     int id;
     char name[32];
-    int type; /* 0=main,1=side,2=secret */
+    int type;
     int stage;
     char description[128];
     int completed;
@@ -476,6 +476,7 @@ static int animTimer=0;
 static int menuState=0;
 static int menuCursor=0;
 static int menuSubCursor=0;
+static int menuSubmenu=0;
 static int cutsceneActive=0;
 static int cutsceneFrame=0;
 static int cutsceneType=0;
@@ -492,6 +493,29 @@ static int shopActive=0;
 static int shopCursor=0;
 static int secretsFound=0;
 static int totalSecrets=8;
+static int bossesDefeated=0;
+static int itemsBought=0;
+static int parriesDone=0;
+
+/* ── Forward declarations ──────────────────────────────────────────────── */
+static void startBattle(int enemyId);
+static void drawTitle(void);
+static void updateTitle(void);
+static void drawRoom(void);
+static void updateRoom(void);
+static void drawBattle(void);
+static void updateBattle(void);
+static void drawDialog(void);
+static void updateDialog(void);
+static void drawCutscene(void);
+static void updateCutscene(void);
+static void drawShop(void);
+static void updateShop(void);
+static void drawMenu(void);
+static void updateMenu(void);
+static void saveGame(int slot);
+static int loadGame(int slot);
+static int hasSave(int slot);
 
 /* ── Инициализация данных ──────────────────────────────────────────────── */
 static void initData(void){
@@ -539,7 +563,6 @@ static void initData(void){
     chars[5].skills[0]=15;chars[5].skills[1]=16;chars[5].skills[2]=17;chars[5].skills[3]=-1;
     chars[5].unlocked=0;
     
-    /* Партия по умолчанию */
     for(i=0;i<3;i++){
         party[i]=chars[i];
     }
@@ -622,7 +645,6 @@ static void initData(void){
     snprintf(enemies[10].desc,sizeof enemies[10].desc,"Финальный босс");enemyCount++;
     
     /* Комнаты */
-    /* 0: Деревня Люмьер */
     snprintf(rooms[0].name,sizeof rooms[0].name,"Деревня Люмьер");
     snprintf(rooms[0].desc,sizeof rooms[0].desc,"Тихая деревня у подножия гор");
     rooms[0].width=24;rooms[0].height=18;rooms[0].music=0;rooms[0].nextRoom=-1;
@@ -640,7 +662,6 @@ static void initData(void){
     rooms[0].tiles[20*24+10].type=10;rooms[0].tiles[20*24+10].data=0;
     roomCount++;
     
-    /* 1: Летающие воды */
     snprintf(rooms[1].name,sizeof rooms[1].name,"Летающие воды");
     snprintf(rooms[1].desc,sizeof rooms[1].desc,"Вода висит в воздухе");
     rooms[1].width=28;rooms[1].height=20;rooms[1].music=1;rooms[1].nextRoom=-1;
@@ -658,7 +679,6 @@ static void initData(void){
     rooms[1].tiles[22*28+5].type=9;rooms[1].tiles[22*28+5].data=3;
     roomCount++;
     
-    /* 2: Лагерь у вод */
     snprintf(rooms[2].name,sizeof rooms[2].name,"Лагерь у вод");
     snprintf(rooms[2].desc,sizeof rooms[2].desc,"Место отдыха экспедиции");
     rooms[2].width=20;rooms[2].height=16;rooms[2].music=4;rooms[2].nextRoom=-1;
@@ -674,7 +694,6 @@ static void initData(void){
     rooms[2].tiles[5*20+5].type=7;
     roomCount++;
     
-    /* 3: Святилище */
     snprintf(rooms[3].name,sizeof rooms[3].name,"Древнее святилище");
     snprintf(rooms[3].desc,sizeof rooms[3].desc,"Руины древней цивилизации");
     rooms[3].width=26;rooms[3].height=18;rooms[3].music=2;rooms[3].nextRoom=-1;
@@ -692,7 +711,6 @@ static void initData(void){
     rooms[3].tiles[5*26+20].type=9;rooms[3].tiles[5*26+20].data=4;
     roomCount++;
     
-    /* 4: Страж порога */
     snprintf(rooms[4].name,sizeof rooms[4].name,"Порог стража");
     snprintf(rooms[4].desc,sizeof rooms[4].desc,"Жестраль преграждает путь");
     rooms[4].width=22;rooms[4].height=16;rooms[4].music=5;rooms[4].nextRoom=-1;
@@ -708,7 +726,6 @@ static void initData(void){
     rooms[4].tiles[10*22+5].type=9;rooms[4].tiles[10*22+5].data=5;
     roomCount++;
     
-    /* 5: Красные леса */
     snprintf(rooms[5].name,sizeof rooms[5].name,"Красные леса");
     snprintf(rooms[5].desc,sizeof rooms[5].desc,"Лес, перекрашиваемый каждый год");
     rooms[5].width=30;rooms[5].height=22;rooms[5].music=6;rooms[5].nextRoom=-1;
@@ -727,7 +744,6 @@ static void initData(void){
     rooms[5].tiles[18*30+8].type=10;rooms[5].tiles[18*30+8].data=2;
     roomCount++;
     
-    /* 6: Лагерь у монолита */
     snprintf(rooms[6].name,sizeof rooms[6].name,"Лагерь у монолита");
     snprintf(rooms[6].desc,sizeof rooms[6].desc,"Последний привал");
     rooms[6].width=20;rooms[6].height=16;rooms[6].music=4;rooms[6].nextRoom=-1;
@@ -743,7 +759,6 @@ static void initData(void){
     rooms[6].tiles[5*20+5].type=7;
     roomCount++;
     
-    /* 7: Стёртый берег */
     snprintf(rooms[7].name,sizeof rooms[7].name,"Стёртый берег");
     snprintf(rooms[7].desc,sizeof rooms[7].desc,"Половина берега стёрта с холста");
     rooms[7].width=28;rooms[7].height=20;rooms[7].music=7;rooms[7].nextRoom=-1;
@@ -761,7 +776,6 @@ static void initData(void){
     rooms[7].tiles[6*28+24].type=9;rooms[7].tiles[6*28+24].data=7;
     roomCount++;
     
-    /* 8: Подножие монолита */
     snprintf(rooms[8].name,sizeof rooms[8].name,"Подножие монолита");
     snprintf(rooms[8].desc,sizeof rooms[8].desc,"Свежая краска на монолите");
     rooms[8].width=24;rooms[8].height=18;rooms[8].music=8;rooms[8].nextRoom=-1;
@@ -776,7 +790,6 @@ static void initData(void){
     rooms[8].tiles[8*24+8].type=9;rooms[8].tiles[8*24+8].data=8;
     roomCount++;
     
-    /* 9: Логово Художницы */
     snprintf(rooms[9].name,sizeof rooms[9].name,"Логово Художницы");
     snprintf(rooms[9].desc,sizeof rooms[9].desc,"Финальная битва");
     rooms[9].width=26;rooms[9].height=20;rooms[9].music=9;rooms[9].nextRoom=-1;
@@ -790,8 +803,6 @@ static void initData(void){
     rooms[9].tiles[10*26+13].type=5;rooms[9].tiles[10*26+13].data=6;
     roomCount++;
     
-    /* Секретные комнаты */
-    /* 10: Тайная комната Скье */
     snprintf(rooms[10].name,sizeof rooms[10].name,"Мастерская Скье");
     snprintf(rooms[10].desc,sizeof rooms[10].desc,"Секретная комната скульптора");
     rooms[10].width=16;rooms[10].height=12;rooms[10].music=10;rooms[10].nextRoom=-1;
@@ -805,7 +816,6 @@ static void initData(void){
     rooms[10].tiles[8*16+8].type=3;rooms[10].tiles[8*16+8].data=10;
     roomCount++;
     
-    /* 11: Тайная комната Луны */
     snprintf(rooms[11].name,sizeof rooms[11].name,"Лунное святилище");
     snprintf(rooms[11].desc,sizeof rooms[11].desc,"Секретное место Луны");
     rooms[11].width=16;rooms[11].height=12;rooms[11].music=11;rooms[11].nextRoom=-1;
@@ -883,7 +893,7 @@ static void initData(void){
     snprintf(quests[10].name,sizeof quests[10].name,"Торговец");
     quests[10].type=1;quests[10].stage=0;quests[10].completed=0;quests[10].reward=100;
     snprintf(quests[10].description,sizeof quests[10].description,"Купи 10 предметов у торговцев");
-    snprintf(quests[10].rewardDesc,sizeof quests[10].rewardDesc,"100 золота, Скидка 10%");
+    snprintf(quests[10].rewardDesc,sizeof quests[10].rewardDesc,"100 золота, Скидка");
     questCount++;
     
     snprintf(quests[11].name,sizeof quests[11].name,"Охотник на боссов");
@@ -1241,9 +1251,6 @@ static int parrySuccess=0;
 static int dodgeWindow=0;
 static int comboCount=0;
 static int elementBonus=0;
-static int bossesDefeated=0;
-static int itemsBought=0;
-static int parriesDone=0;
 
 static void startBattle(int enemyId){
     int i;
@@ -2026,6 +2033,13 @@ int main(int argc,char**argv){
             drawRoom();
             updateMenu();
             drawMenu();
+        }else if(titleState==0){
+            updateTitle();
+            drawTitle();
+            if(pressed(PSP_CTRL_CROSS)){
+                titleState=1;
+                playSfx(SFX_OK);
+            }
         }else{
             updateRoom();
             drawRoom();
