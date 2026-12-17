@@ -1,0 +1,92 @@
+name: Build PSP EBOOT
+
+on:
+  push:
+    branches: [ main, master ]
+    paths: [ 'main.c', 'Makefile', '.github/workflows/**' ]
+  pull_request:
+    branches: [ main, master ]
+  release:
+    types: [ published ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache PSPDEV toolchain
+        id: cache-pspdev
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/pspdev
+          key: pspdev-binary-v3-${{ runner.os }}
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential make wget ca-certificates
+
+      - name: Download prebuilt PSPDEV
+        if: steps.cache-pspdev.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          URL="https://github.com/pspdev/pspdev/releases/latest/download/pspdev-ubuntu-latest-x86_64.tar.gz"
+          echo "Скачиваем тулчейн..."
+          wget -q --timeout=120 --tries=3 -O /tmp/pspdev.tar.gz "$URL" || \
+          (echo "Первая попытка не удалась, ждём 30с и пробуем снова..." && \
+           sleep 30 && \
+           wget -q --timeout=120 --tries=3 -O /tmp/pspdev.tar.gz "$URL")
+          ls -lh /tmp/pspdev.tar.gz
+          echo "--- Содержимое архива (первые 30 файлов) ---"
+          tar -tzf /tmp/pspdev.tar.gz | head -30
+          echo "--- Ищем build.mak ---"
+          tar -tzf /tmp/pspdev.tar.gz | grep 'build.mak' | head -5 || echo "build.mak НЕ НАЙДЕН"
+          echo "---"
+          sudo mkdir -p /usr/local/pspdev
+          sudo tar -xzf /tmp/pspdev.tar.gz -C /usr/local/pspdev --strip-components=1
+          rm -f /tmp/pspdev.tar.gz
+          echo "--- Содержимое /usr/local/pspdev ---"
+          ls -la /usr/local/pspdev/
+          echo "--- Проверяем psp/sdk/lib/build.mak ---"
+          ls -la /usr/local/pspdev/psp/sdk/lib/build.mak 2>/dev/null || echo "НЕ НАЙДЕН"
+
+      - name: Verify toolchain
+        env:
+          PSPDEV: /usr/local/pspdev
+          PATH: /usr/local/pspdev/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: |
+          echo "PSPDEV=$PSPDEV"
+          which psp-gcc || echo "psp-gcc НЕ НАЙДЕН"
+          psp-config --pspsdk-path || echo "psp-config НЕ НАЙДЕН"
+          ls -l $(psp-config --pspsdk-path)/lib/build.mak 2>/dev/null || echo "build.mak НЕ НАЙДЕН"
+
+      - name: Build EBOOT.PBP
+        env:
+          PSPDEV: /usr/local/pspdev
+          PATH: /usr/local/pspdev/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: |
+          make clean || true
+          make
+          ls -lh EBOOT.PBP
+          file EBOOT.PBP
+
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EBOOT-PBP
+          path: EBOOT.PBP
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: EBOOT.PBP
